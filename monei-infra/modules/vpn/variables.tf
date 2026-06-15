@@ -1,0 +1,10 @@
+variable "name_prefix" { type = string }
+variable "vpc_id" { type = string }
+variable "tgw_subnet_ids" { type = list(string) }
+variable "tgw_route_table_id" { type = string }
+variable "app_route_table_ids" { type = list(string) }
+variable "vpc_cidr" { type = string }
+variable "office_a_ip" { type = string }
+variable "office_a_cidr" { type = string }
+variable "office_b_ip" { type = string }
+variable "office_b_cidr" { type = string }

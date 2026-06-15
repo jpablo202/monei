@@ -1,0 +1,29 @@
+# Terraform state (NUNCA commitear)
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+.terraform/
+.terraform.lock.hcl
+
+# Variables con valores reales (NUNCA commitear)
+terraform.tfvars
+*.auto.tfvars
+
+# Planes
+tfplan
+*.tfplan
+
+# Crash logs
+crash.log
+crash.*.log
+
+# Override files
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Editor
+.DS_Store
+.idea/
+*.swp

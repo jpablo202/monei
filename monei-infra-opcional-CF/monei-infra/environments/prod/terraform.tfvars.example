@@ -1,0 +1,56 @@
+# Copia este archivo como terraform.tfvars y rellena los valores reales
+# NO commitear terraform.tfvars al repositorio (agrega a .gitignore)
+
+aws_region = "us-east-1"
+project    = "monei"
+env        = "prod"
+
+# ── Red ──────────────────────────────────────────────────────────────────────
+vpc_cidr                 = "10.0.0.0/16"
+availability_zones       = ["us-east-1a", "us-east-1b"]
+public_subnet_cidrs      = ["10.0.1.0/24", "10.0.2.0/24"]
+private_app_subnet_cidrs = ["10.0.10.0/24", "10.0.11.0/24"]
+private_db_subnet_cidrs  = ["10.0.20.0/24", "10.0.21.0/24"]
+private_tgw_subnet_cidrs = ["10.0.30.0/24", "10.0.31.0/24"]
+
+# ── Oficinas ─────────────────────────────────────────────────────────────────
+office_a_ip   = "203.0.113.10"   # IP pública real del router de Oficina A
+office_a_cidr = "192.168.1.0/24" # LAN de Oficina A
+office_b_ip   = "203.0.113.20"   # IP pública real del router de Oficina B
+office_b_cidr = "192.168.2.0/24" # LAN de Oficina B
+
+# ── Mbanq ─────────────────────────────────────────────────────────────────────
+mbanq_api_cidr        = "198.51.100.0/24" # CIDR real de la API de Mbanq
+mbanq_backoffice_cidr = "198.51.100.0/24" # CIDR real del Backoffice Mbanq
+
+# ── ECS ──────────────────────────────────────────────────────────────────────
+api_image         = "123456789012.dkr.ecr.us-east-1.amazonaws.com/monei-api:latest"
+api_cpu           = 512
+api_memory        = 1024
+api_desired_count = 2
+api_port          = 3000
+
+# ── RDS ──────────────────────────────────────────────────────────────────────
+db_instance_class    = "db.t3.medium"
+db_name              = "moneidb"
+db_username          = "moneiapp"
+db_engine_version    = "15.4"
+db_allocated_storage = 20
+
+# ── CloudFront + WAF ──────────────────────────────────────────────────────────
+# Paso 1 — Deploy sin CloudFront (no necesitas certificado ACM):
+enable_cloudfront = false
+api_domain        = ""
+certificate_arn   = ""
+
+# Paso 2 — Cuando tengas el certificado ACM, cambia a:
+# enable_cloudfront = true
+# api_domain        = "api.monei.com"
+# certificate_arn   = "arn:aws:acm:us-east-1:123456789012:certificate/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+# Luego ejecuta: terraform apply
+
+# ── Monitoreo ─────────────────────────────────────────────────────────────────
+alert_emails = ["devops@monei.com", "oncall@monei.com"]
+
+# db.t3.medium max_connections ≈ 97 → 80% = ~77
+rds_max_connections_threshold = 77
