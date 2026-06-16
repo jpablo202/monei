@@ -4,47 +4,34 @@ terraform {
       source                = "hashicorp/aws"
       configuration_aliases = [aws.us_east_1]
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.0"
+    }
+    time = {
+      source  = "hashicorp/time"
+      version = "~> 0.9"
+    }
   }
 }
 
-# ── WAF Web ACL (us-east-1 obligatorio para CloudFront) ───────────────────────
 resource "aws_wafv2_web_acl" "api" {
   provider    = aws.us_east_1
   name        = "${var.name_prefix}-waf-api"
-  description = "WAF para el API de Monei"
+  description = "WAF for Monei API"
   scope       = "CLOUDFRONT"
 
   default_action {
     allow {}
   }
 
-  # Regla: AWS Managed – Core Rule Set
-  rule {
-    name     = "AWSManagedRulesCoreRuleSet"
-    priority = 1
-
-    override_action { none {} }
-
-    statement {
-      managed_rule_group_statement {
-        name        = "AWSManagedRulesCoreRuleSet"
-        vendor_name = "AWS"
-      }
-    }
-
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "${var.name_prefix}-crs"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  # Regla: rate limiting (500 req/5min por IP)
   rule {
     name     = "RateLimitPerIP"
-    priority = 2
+    priority = 1
 
-    action { block {} }
+    action {
+      block {}
+    }
 
     statement {
       rate_based_statement {
@@ -60,23 +47,35 @@ resource "aws_wafv2_web_acl" "api" {
     }
   }
 
-  # Regla: bloquear IPs conocidas maliciosas
   rule {
-    name     = "AWSManagedRulesAmazonIpReputationList"
-    priority = 3
+    name     = "BlockUncommonMethods"
+    priority = 2
 
-    override_action { none {} }
+    action {
+      block {}
+    }
 
     statement {
-      managed_rule_group_statement {
-        name        = "AWSManagedRulesAmazonIpReputationList"
-        vendor_name = "AWS"
+      not_statement {
+        statement {
+          byte_match_statement {
+            field_to_match {
+              method {}
+            }
+            positional_constraint = "EXACTLY"
+            search_string         = "GET"
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
       }
     }
 
     visibility_config {
       cloudwatch_metrics_enabled = true
-      metric_name                = "${var.name_prefix}-ip-reputation"
+      metric_name                = "${var.name_prefix}-block-methods"
       sampled_requests_enabled   = true
     }
   }
@@ -88,14 +87,15 @@ resource "aws_wafv2_web_acl" "api" {
   }
 }
 
-# ── CloudFront Distribution ───────────────────────────────────────────────────
 resource "aws_cloudfront_distribution" "api" {
+  provider        = aws.us_east_1
   enabled         = true
   is_ipv6_enabled = true
   comment         = "${var.name_prefix} API Distribution"
-  price_class     = "PriceClass_100" # US + Europe (más barato)
+  price_class     = "PriceClass_100"
   aliases         = [var.api_domain]
   web_acl_id      = aws_wafv2_web_acl.api.arn
+  depends_on      = [aws_s3_bucket_acl.cf_logs]
 
   origin {
     domain_name = var.alb_dns_name
@@ -108,14 +108,12 @@ resource "aws_cloudfront_distribution" "api" {
       origin_ssl_protocols   = ["TLSv1.2"]
     }
 
-    # Header secreto para que el ALB rechace tráfico que no venga de CloudFront
     custom_header {
       name  = "X-CloudFront-Secret"
       value = random_password.cf_secret.result
     }
   }
 
-  # Cache behavior por defecto – API no cacheable
   default_cache_behavior {
     allowed_methods        = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
     cached_methods         = ["GET", "HEAD"]
@@ -123,8 +121,8 @@ resource "aws_cloudfront_distribution" "api" {
     viewer_protocol_policy = "redirect-to-https"
     compress               = true
 
-    cache_policy_id          = data.aws_cloudfront_cache_policy.no_cache.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer.id
+    cache_policy_id          = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+    origin_request_policy_id = "216adef6-5c7f-47e4-b989-5492eafa07d3"
 
     min_ttl     = 0
     default_ttl = 0
@@ -155,32 +153,50 @@ resource "random_password" "cf_secret" {
   special = false
 }
 
-# Cache policies de AWS administradas
-data "aws_cloudfront_cache_policy" "no_cache" {
-  name = "CachingDisabled"
-}
-
-data "aws_cloudfront_origin_request_policy" "all_viewer" {
-  name = "AllViewer"
-}
-
-# ── S3 para logs de CloudFront ────────────────────────────────────────────────
 resource "aws_s3_bucket" "cf_logs" {
+  provider      = aws.us_east_1
   bucket        = "${var.name_prefix}-cf-access-logs"
   force_destroy = false
 }
 
-resource "aws_s3_bucket_lifecycle_configuration" "cf_logs" {
-  bucket = aws_s3_bucket.cf_logs.id
+resource "time_sleep" "wait_for_cf_bucket" {
+  depends_on      = [aws_s3_bucket.cf_logs]
+  create_duration = "30s"
+}
+
+resource "aws_s3_bucket_ownership_controls" "cf_logs" {
+  provider   = aws.us_east_1
+  bucket     = aws_s3_bucket.cf_logs.id
+  depends_on = [time_sleep.wait_for_cf_bucket]
+
   rule {
-    id     = "expire-old-logs"
-    status = "Enabled"
-    expiration { days = 90 }
-    filter { prefix = "cf/" }
+    object_ownership = "BucketOwnerPreferred"
   }
 }
 
-# ── Guardar el secret en SSM para referencia ──────────────────────────────────
+resource "aws_s3_bucket_acl" "cf_logs" {
+  provider   = aws.us_east_1
+  bucket     = aws_s3_bucket.cf_logs.id
+  acl        = "private"
+  depends_on = [aws_s3_bucket_ownership_controls.cf_logs]
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "cf_logs" {
+  provider = aws.us_east_1
+  bucket   = aws_s3_bucket.cf_logs.id
+
+  rule {
+    id     = "expire-old-logs"
+    status = "Enabled"
+    expiration {
+      days = 90
+    }
+    filter {
+      prefix = "cf/"
+    }
+  }
+}
+
 resource "aws_ssm_parameter" "cf_secret" {
   name  = "/${var.name_prefix}/cloudfront/origin-secret"
   type  = "SecureString"

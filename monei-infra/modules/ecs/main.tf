@@ -87,26 +87,28 @@ resource "aws_cloudwatch_log_group" "api" {
 }
 
 # ── Security Groups ───────────────────────────────────────────────────────────
+# El ALB acepta trafico HTTPS/HTTP desde internet.
+# La seguridad perimetral la provee CloudFront + WAF (obligatorio).
+# Usar prefix_list de CF causa RulesPerSecurityGroupLimitExceeded en algunas cuentas.
 resource "aws_security_group" "alb" {
   name        = "${var.name_prefix}-sg-alb"
-  description = "ALB interno: solo acepta tráfico de CloudFront managed prefix list"
+  description = "ALB: accepts HTTPS and HTTP from internet via CloudFront"
   vpc_id      = var.vpc_id
 
-  # CloudFront managed prefix list (com.amazonaws.global.cloudfront.origin-facing)
   ingress {
-    description     = "HTTPS desde CloudFront"
-    from_port       = 443
-    to_port         = 443
-    protocol        = "tcp"
-    prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront.id]
+    description = "HTTPS from internet (CloudFront)"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
   ingress {
-    description     = "HTTP para redirect (opcional)"
-    from_port       = 80
-    to_port         = 80
-    protocol        = "tcp"
-    prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront.id]
+    description = "HTTP from internet (CloudFront redirect)"
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
   egress {
@@ -125,11 +127,11 @@ data "aws_ec2_managed_prefix_list" "cloudfront" {
 
 resource "aws_security_group" "ecs" {
   name        = "${var.name_prefix}-sg-ecs"
-  description = "Tareas ECS: acepta del ALB, sale a RDS y Mbanq vía NAT"
+  description = "Tareas ECS: acepta del ALB, sale a RDS y Mbanq via NAT"
   vpc_id      = var.vpc_id
 
   ingress {
-    description     = "Tráfico desde ALB"
+    description     = "Trafico desde ALB"
     from_port       = var.api_port
     to_port         = var.api_port
     protocol        = "tcp"
@@ -175,6 +177,39 @@ resource "aws_lb" "api" {
 resource "aws_s3_bucket" "alb_logs" {
   bucket        = "${var.name_prefix}-alb-access-logs"
   force_destroy = false
+}
+
+data "aws_elb_service_account" "main" {}
+
+resource "aws_s3_bucket_policy" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect    = "Allow"
+        Principal = { AWS = data.aws_elb_service_account.main.arn }
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.alb_logs.arn}/alb/AWSLogs/*"
+      },
+      {
+        Effect    = "Allow"
+        Principal = { Service = "delivery.logs.amazonaws.com" }
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.alb_logs.arn}/alb/AWSLogs/*"
+        Condition = {
+          StringEquals = { "s3:x-amz-acl" = "bucket-owner-full-control" }
+        }
+      },
+      {
+        Effect    = "Allow"
+        Principal = { Service = "delivery.logs.amazonaws.com" }
+        Action    = "s3:GetBucketAcl"
+        Resource  = aws_s3_bucket.alb_logs.arn
+      }
+    ]
+  })
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {

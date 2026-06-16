@@ -37,7 +37,7 @@ resource "aws_customer_gateway" "office_b" {
   tags       = { Name = "${var.name_prefix}-cgw-office-b" }
 }
 
-# ── VPN Connections ───────────────────────────────────────────────────────────
+# ── VPN Connections (attachadas al TGW) ──────────────────────────────────────
 resource "aws_vpn_connection" "office_a" {
   transit_gateway_id  = aws_ec2_transit_gateway.main.id
   customer_gateway_id = aws_customer_gateway.office_a.id
@@ -56,15 +56,23 @@ resource "aws_vpn_connection" "office_b" {
   tags = { Name = "${var.name_prefix}-vpn-office-b" }
 }
 
-# ── Rutas estáticas en las conexiones VPN ─────────────────────────────────────
-resource "aws_vpn_connection_route" "office_a" {
-  vpn_connection_id      = aws_vpn_connection.office_a.id
-  destination_cidr_block = var.office_a_cidr
+# ── Rutas estáticas en el TGW (no en la VPN directamente) ────────────────────
+# Cuando la VPN está attachada a un TGW, las rutas se agregan
+# en la route table del TGW, no como aws_vpn_connection_route
+resource "aws_ec2_transit_gateway_route" "office_a" {
+  destination_cidr_block         = var.office_a_cidr
+  transit_gateway_attachment_id  = aws_vpn_connection.office_a.transit_gateway_attachment_id
+  transit_gateway_route_table_id = aws_ec2_transit_gateway.main.association_default_route_table_id
+
+  depends_on = [aws_vpn_connection.office_a]
 }
 
-resource "aws_vpn_connection_route" "office_b" {
-  vpn_connection_id      = aws_vpn_connection.office_b.id
-  destination_cidr_block = var.office_b_cidr
+resource "aws_ec2_transit_gateway_route" "office_b" {
+  destination_cidr_block         = var.office_b_cidr
+  transit_gateway_attachment_id  = aws_vpn_connection.office_b.transit_gateway_attachment_id
+  transit_gateway_route_table_id = aws_ec2_transit_gateway.main.association_default_route_table_id
+
+  depends_on = [aws_vpn_connection.office_b]
 }
 
 # ── Rutas en subredes privadas → TGW para tráfico de regreso a oficinas ───────
