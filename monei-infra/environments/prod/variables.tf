@@ -152,14 +152,22 @@ variable "db_allocated_storage" {
 }
 
 # ── CloudFront / WAF ─────────────────────────────────────────────────────────
+variable "enable_cloudfront" {
+  description = "Habilitar CloudFront + WAF. Requiere certificate_arn y api_domain. Desactivar para deploy sin certificado ACM."
+  type        = bool
+  default     = false
+}
+
 variable "api_domain" {
-  description = "Dominio público del API (ej: api.monei.com)"
+  description = "Dominio público del API (ej: api.monei.com). Solo requerido si enable_cloudfront = true."
   type        = string
+  default     = ""
 }
 
 variable "certificate_arn" {
-  description = "ARN del certificado ACM (us-east-1) para CloudFront"
+  description = "ARN del certificado ACM (us-east-1). Solo requerido si enable_cloudfront = true."
   type        = string
+  default     = ""
 }
 
 # ── Monitoreo ─────────────────────────────────────────────────────────────────

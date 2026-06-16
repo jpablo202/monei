@@ -43,6 +43,10 @@ provider "aws" {
 
 locals {
   name_prefix = "${var.project}-${var.env}"
+
+  # Cuando CloudFront está deshabilitado, el ALB acepta tráfico directo desde internet.
+  # Cuando está habilitado, solo acepta el prefix list de CloudFront (más seguro).
+  enable_cloudfront = var.enable_cloudfront
 }
 
 # ── VPC ──────────────────────────────────────────────────────────────────────
@@ -66,7 +70,6 @@ module "gateways" {
   public_subnet_ids = module.vpc.public_subnet_ids
   vpc_id            = module.vpc.vpc_id
 
-  # IDs de las route tables privadas para asociar rutas
   private_app_route_table_ids = module.vpc.private_app_route_table_ids
   private_tgw_route_table_ids = module.vpc.private_tgw_route_table_ids
 
@@ -78,12 +81,12 @@ module "gateways" {
 module "vpn" {
   source = "../../modules/vpn"
 
-  name_prefix          = local.name_prefix
-  vpc_id               = module.vpc.vpc_id
-  tgw_subnet_ids       = module.vpc.private_tgw_subnet_ids
-  tgw_route_table_id   = module.vpc.private_tgw_route_table_ids[0]
-  app_route_table_ids  = module.vpc.private_app_route_table_ids
-  vpc_cidr             = var.vpc_cidr
+  name_prefix         = local.name_prefix
+  vpc_id              = module.vpc.vpc_id
+  tgw_subnet_ids      = module.vpc.private_tgw_subnet_ids
+  tgw_route_table_id  = module.vpc.private_tgw_route_table_ids[0]
+  app_route_table_ids = module.vpc.private_app_route_table_ids
+  vpc_cidr            = var.vpc_cidr
 
   office_a_ip   = var.office_a_ip
   office_a_cidr = var.office_a_cidr
@@ -121,15 +124,15 @@ module "ecs" {
   api_desired_count = var.api_desired_count
   api_port          = var.api_port
 
-  db_host           = module.rds.db_endpoint
-  db_name           = var.db_name
-  db_secret_arn     = module.rds.db_secret_arn
+  db_host       = module.rds.db_endpoint
+  db_name       = var.db_name
+  db_secret_arn = module.rds.db_secret_arn
 
-  # El ALB interno solo recibe tráfico desde CloudFront (via VPC)
-  alb_sg_id         = module.cloudfront.alb_sg_id
+  # Sin CloudFront: el ALB acepta tráfico abierto desde internet (staging).
+  # Con CloudFront: solo acepta el prefix list de CF (producción).
+  enable_cloudfront = local.enable_cloudfront
 
-  # Ruta de salida: tráfico a Mbanq via NAT Gateway A
-  nat_gateway_a_id  = module.gateways.nat_gateway_a_id
+  nat_gateway_a_id = module.gateways.nat_gateway_a_id
 }
 
 # ── Monitoreo (CloudWatch Dashboard + Alarmas + SNS) ─────────────────────────
@@ -156,8 +159,11 @@ module "monitoring" {
   nat_gateway_b_id = module.gateways.nat_gateway_b_id
 }
 
-# ── CloudFront + WAF (Front Door) ─────────────────────────────────────────────
+# ── CloudFront + WAF (Front Door) — OPCIONAL ─────────────────────────────────
+# Activar con: enable_cloudfront = true en terraform.tfvars
+# Requiere: certificate_arn y api_domain configurados
 module "cloudfront" {
+  count  = local.enable_cloudfront ? 1 : 0
   source = "../../modules/cloudfront"
 
   providers = {

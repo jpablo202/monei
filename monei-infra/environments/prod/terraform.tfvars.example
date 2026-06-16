@@ -37,12 +37,19 @@ db_username          = "moneiapp"
 db_engine_version    = "15.4"
 db_allocated_storage = 20
 
-# ── CloudFront ───────────────────────────────────────────────────────────────
-api_domain      = "api.monei.com"
-certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+# ── CloudFront + WAF ──────────────────────────────────────────────────────────
+# Paso 1 — Deploy sin CloudFront (no necesitas certificado ACM):
+enable_cloudfront = false
+api_domain        = ""
+certificate_arn   = ""
+
+# Paso 2 — Cuando tengas el certificado ACM, cambia a:
+# enable_cloudfront = true
+# api_domain        = "api.monei.com"
+# certificate_arn   = "arn:aws:acm:us-east-1:123456789012:certificate/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+# Luego ejecuta: terraform apply
 
 # ── Monitoreo ─────────────────────────────────────────────────────────────────
-# Tras el apply, cada email recibirá un correo de confirmación de AWS SNS
 alert_emails = ["devops@monei.com", "oncall@monei.com"]
 
 # db.t3.medium max_connections ≈ 97 → 80% = ~77

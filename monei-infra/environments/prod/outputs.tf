@@ -13,21 +13,14 @@ output "elastic_ip_b" {
   value       = module.gateways.elastic_ip_b
 }
 
-output "cloudfront_domain" {
-  description = "Dominio de CloudFront para apuntar DNS"
-  value       = module.cloudfront.cloudfront_domain_name
-}
-
 output "alb_dns_name" {
-  description = "DNS interno del ALB (no exponer públicamente)"
+  description = "DNS del ALB. Sin CloudFront, este es el endpoint directo del API."
   value       = module.ecs.alb_dns_name
-  sensitive   = true
 }
 
-output "db_endpoint" {
-  description = "Endpoint RDS (uso interno)"
-  value       = module.rds.db_endpoint
-  sensitive   = true
+output "cloudfront_domain" {
+  description = "Dominio de CloudFront (solo disponible si enable_cloudfront = true)"
+  value       = var.enable_cloudfront ? module.cloudfront[0].cloudfront_domain_name : "CloudFront no habilitado — usar alb_dns_name"
 }
 
 output "vpn_tunnel_a1_address" {
@@ -43,6 +36,17 @@ output "vpn_tunnel_b1_address" {
 output "ecs_cluster_name" {
   description = "Nombre del cluster ECS"
   value       = module.ecs.cluster_name
+}
+
+output "ecr_repository_url" {
+  description = "URL del repositorio ECR para subir la imagen Docker"
+  value       = module.ecs.ecr_repository_url
+}
+
+output "db_endpoint" {
+  description = "Endpoint RDS (uso interno)"
+  value       = module.rds.db_endpoint
+  sensitive   = true
 }
 
 output "monitoring_dashboard_url" {
